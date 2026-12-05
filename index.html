@@ -239,6 +239,8 @@ a{color:inherit}
         <button class="btn half" onclick="connectBank()">Connect bank</button>
         <button class="btn ghost half" onclick="viewBalances()">Live balances</button>
       </div>
+      <div class="btnrow"><button class="btn ghost danger" onclick="resetBank()">Reset bank connection</button></div>
+      <p class="tiny" style="margin-top:8px">Reset clears the linked bank, the inbox, and everything that was tagged from bank syncs. Manual entries and your budget stay untouched.</p>
     </div>
     <div class="card">
       <h2>App lock</h2>
@@ -798,6 +800,14 @@ async function syncNow(quiet){
     if(n)toast(n+" new transaction"+(n===1?"":"s")+" in your inbox");
     else if(!quiet)toast("No new transactions");
   }catch(e){if(!quiet)toast(e.message)}
+}
+function resetBank(){
+  if(!confirm("Reset the bank connection? This clears the linked bank, the whole inbox, and every actual that came from a bank sync. Manual entries and budgets are kept."))return;
+  S.inbox=[];
+  S.plaid.items=[];
+  S.plaid.seen={};
+  S.actuals=S.actuals.filter(a=>a.src!=="plaid");
+  save();render();toast("Bank data cleared — ready for a fresh connection");
 }
 async function viewBalances(){
   try{
