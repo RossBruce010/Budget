@@ -535,18 +535,44 @@ function delEntry(aid){
   S.actuals=S.actuals.filter(x=>x.id!==aid);
   save();closeSheet();refreshDrill();render();
 }
+let ledSort="date",ledCat="all",ledSrc="all",ledQ="";
+function ledgerList(i){
+  let list=actualsFor(i,2).slice();
+  if(ledCat!=="all")list=list.filter(a=>a.cat===ledCat);
+  if(ledSrc==="plaid")list=list.filter(a=>a.src==="plaid");
+  if(ledSrc==="manual")list=list.filter(a=>a.src!=="plaid");
+  if(ledSrc==="credit")list=list.filter(a=>a.amt<0);
+  const q=ledQ.trim().toLowerCase();
+  if(q)list=list.filter(a=>String(a.note).toLowerCase().includes(q)||String(catName(a.cat)).toLowerCase().includes(q));
+  list.sort(ledSort==="amt"?(a,b)=>Math.abs(b.amt)-Math.abs(a.amt):(a,b)=>b.date.localeCompare(a.date));
+  return list;
+}
+function ledgerRows(i){
+  const c=ensureCycle(i),list=ledgerList(i);
+  return `<div class="tiny" style="padding:8px 0 2px">${list.length} shown</div>`+
+   (list.map(a=>{const ct=catById(a.cat);return `<button class="orow" onclick="openEntrySheet('${a.id}')">
+    <div class="row"><span style="min-width:0"><span style="font-size:14px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.note)}</span>
+    <span class="tiny">${fmtDate(a.date)} · ${esc(c.paychecks[a.per]?c.paychecks[a.per].label:"")}${a.src==="plaid"?" · from bank":""}</span></span>
+    <span style="display:flex;align-items:center;gap:9px;flex:none">
+     ${ct?`<span class="tag" style="background:${catColor(ct.id)}22;color:${catColor(ct.id)};border:1px solid ${catColor(ct.id)}55">${esc(ct.name)}</span>`:""}
+     <span class="monoNum" style="font-size:12.5px">${fmtAmt(a.amt)}</span></span></div></button>`}).join("")||`<div class="tiny" style="padding:12px 0">Nothing matches — clear a filter</div>`);
+}
+function updLedRows(){if(drillCtx&&drillCtx.t==="led")$("ledRows").innerHTML=ledgerRows(drillCtx.i)}
+function ledSet(k,v){if(k==="cat")ledCat=v;if(k==="src")ledSrc=v;if(k==="sort")ledSort=v;openLedger(drillCtx.i)}
 function openLedger(i){
   i=Math.min(cycleCount()-1,Math.max(0,i));
   drillCtx={t:"led",i};
-  const c=ensureCycle(i);
-  const list=actualsFor(i,2).slice().sort((a,b)=>b.date.localeCompare(a.date));
+  if(ledCat!=="all"&&!catById(ledCat))ledCat="all";
+  const list=actualsFor(i,2);
   const out=list.filter(a=>a.amt>0).reduce((s,a)=>s+a.amt,0);
   const cr=list.filter(a=>a.amt<0).reduce((s,a)=>s-a.amt,0);
+  const srcChip=(v,lab)=>`<button class="vchip ${ledSrc===v?"on":""}" onclick="ledSet('src','${v}')">${lab}</button>`;
   $("drillInner").innerHTML=`
    <button class="backbtn" onclick="closeDrill()"><i class="ti ti-chevron-left"></i>Back</button>
-   <div style="margin-top:16px">
-    <div class="mono">Every transaction · tap one to fix it</div>
-    <div class="serif" style="font-size:29px;margin-top:4px">The <em>ledger</em></div>
+   <div style="margin-top:16px;display:flex;align-items:flex-end;justify-content:space-between">
+    <div><div class="mono">Every transaction · tap one to fix it</div>
+    <div class="serif" style="font-size:29px;margin-top:4px">The <em>ledger</em></div></div>
+    <span class="ptog"><button class="${ledSort==="date"?"on":""}" onclick="ledSet('sort','date')">Newest</button><button class="${ledSort==="amt"?"on":""}" onclick="ledSet('sort','amt')">Largest</button></span>
    </div>
    <div class="cyclenav">
     <button class="arrow" onclick="openLedger(${i-1})" ${i===0?"disabled":""}>‹</button>
@@ -558,14 +584,16 @@ function openLedger(i){
     <div class="s"><div class="l">Paid out</div><div class="v">${money0(out)}</div></div>
     <div class="s"><div class="l">Credits</div><div class="v ${cr?"pos":""}">${cr?"+"+money0(cr):"$0"}</div></div>
    </div>
-   <div style="margin-top:10px">
-   ${list.map(a=>{const ct=catById(a.cat);return `<button class="orow" onclick="openEntrySheet('${a.id}')">
-    <div class="row"><span style="min-width:0"><span style="font-size:14px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.note)}</span>
-    <span class="tiny">${fmtDate(a.date)} · ${esc(c.paychecks[a.per]?c.paychecks[a.per].label:"")}${a.src==="plaid"?" · from bank":""}</span></span>
-    <span style="display:flex;align-items:center;gap:9px;flex:none">
-     ${ct?`<span class="tag" style="background:${catColor(ct.id)}22;color:${catColor(ct.id)};border:1px solid ${catColor(ct.id)}55">${esc(ct.name)}</span>`:""}
-     <span class="monoNum" style="font-size:12.5px">${fmtAmt(a.amt)}</span></span></div></button>`}).join("")||`<div class="tiny" style="padding:12px 0">Nothing in this cycle</div>`}
-   </div>`;
+   <input placeholder="Search by name or category" value="${esc(ledQ)}" autocapitalize="off" autocorrect="off"
+    style="margin-top:14px" oninput="ledQ=this.value;updLedRows()">
+   <div class="vchips">
+    <button class="vchip ${ledCat==="all"?"on":""}" onclick="ledSet('cat','all')">All categories</button>
+    ${S.categories.map(ct=>`<button class="vchip ${ledCat===ct.id?"on":""}" onclick="ledSet('cat','${ct.id}')"><span class="sw" style="background:${catColor(ct.id)};margin-right:0"></span>${esc(ct.name)}</button>`).join("")}
+   </div>
+   <div class="vchips" style="margin-top:4px">
+    ${srcChip("all","Everything")}${srcChip("plaid","From bank")}${srcChip("manual","Manual")}${srcChip("credit","Credits")}
+   </div>
+   <div id="ledRows" style="margin-top:4px">${ledgerRows(i)}</div>`;
   $("drill").classList.add("show");
 }
 function openLog(catId){
