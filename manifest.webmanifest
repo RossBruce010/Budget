@@ -1,10 +1,10 @@
 {
-  "name": "My Budget",
-  "short_name": "My Budget",
+  "name": "One in a Million",
+  "short_name": "Million",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0C0E10",
-  "theme_color": "#0C0E10",
+  "background_color": "#0F1216",
+  "theme_color": "#0F1216",
   "icons": [
     { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
