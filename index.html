@@ -585,6 +585,7 @@ function viewPlan(){
   </div>
   ${flowView(i)}`;
 }
+function shortLbl(p){const s=String(p.label||"").replace(/paycheck/i,"Pmt").trim();return s.length>10?s.slice(0,10)+"…":s}
 function flowView(i){
   const per=view.flowPer==null?(activePeriod(i)??0):view.flowPer;
   const c=ensureCycle(i);
@@ -624,7 +625,7 @@ function flowView(i){
   const empty=!fixed.length&&!varb.length;
   return `<div class="open">
    <div class="hd"><span class="mono">Income stream · ${fmtDate(c.paychecks[per].date)}</span>
-    <span class="ptog"><button class="${per===0?"on":""}" onclick="view.flowPer=0;render()">Pmt 1</button><button class="${per===1?"on":""}" onclick="view.flowPer=1;render()">Pmt 2</button></span></div>
+    <span class="ptog"><button class="${per===0?"on":""}" onclick="view.flowPer=0;render()">${esc(shortLbl(c.paychecks[0]))}</button><button class="${per===1?"on":""}" onclick="view.flowPer=1;render()">${esc(shortLbl(c.paychecks[1]))}</button></span></div>
    ${empty?`<div class="tiny" style="padding:16px 0">Nothing assigned to this payment yet — add a category below.</div>`:`
    <div style="position:relative;margin-top:14px;min-height:${H}px">
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
