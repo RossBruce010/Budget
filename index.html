@@ -996,6 +996,7 @@ function suggestFor(name,amt,dateStr){
   const n=String(name).toLowerCase();
   for(const r of S.rules){if(r.match&&n.includes(r.match))return{cat:r.cat,why:"your rule: "+r.match+" → "+catName(r.cat)}}
   if(/transfer|pymt thank|payment thank|thank you|online pmt received/.test(n))return{cat:"XFER",why:"looks like a transfer"};
+  if(amt<0&&/payroll|direct ?dep|dir ?dep|des:payroll/.test(n))return{cat:"XFER",why:"paycheck — income already lives in Plan"};
   const{i,per}=placeDate(dateStr);
   for(const ct of S.categories){
     if(ct.fixed&&Math.abs(catPlan(i,ct.id,per)-amt)<0.01)return{cat:ct.id,why:"matches planned "+ct.name};
