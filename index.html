@@ -123,6 +123,8 @@ box-shadow:inset 0 1px 2px rgba(0,0,0,.5),inset 0 -1px 0 rgba(255,255,255,.05)}
 .vchip.on{background:linear-gradient(180deg,rgba(214,222,230,.2),rgba(169,187,203,.1));color:var(--acc2);border-color:rgba(214,222,230,.3)}
 .secret{font-family:"IBM Plex Mono",monospace;font-size:12.5px;letter-spacing:.1em;word-break:break-all}
 .eye{width:30px;height:30px;border-radius:9px;border:1px solid var(--hair);display:flex;align-items:center;justify-content:center;color:var(--ink3);flex:none}
+.env{display:block;border:1px solid var(--hair);border-radius:16px;padding:14px;min-width:0}
+.envgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .cyclenav{display:flex;align-items:center;justify-content:space-between;margin-top:16px;border:1px solid var(--hair);border-radius:14px;padding:5px}
 .cyclenav .arrow{width:46px;height:38px;font-size:19px;color:var(--ink3);text-align:center;border-radius:10px}
 .cyclenav .arrow:disabled{opacity:.25}
@@ -694,51 +696,27 @@ function togOrder(c){const n=(p,ix)=>{const m=String(p.label).match(/\d+/);retur
 function flowView(i){
   const per=view.flowPer==null?(activePeriod(i)??0):view.flowPer;
   const c=ensureCycle(i);
-  const src=perIncome(i,per)||1;
+  const inc=perIncome(i,per)||1;
+  const l=perIncome(i,per)-perPlan(i,per);
   const fixed=S.categories.filter(ct=>ct.fixed&&catPlan(i,ct.id,per)>0);
   const varb=S.categories.filter(ct=>!ct.fixed&&catPlan(i,ct.id,per)>0);
-  const l=perIncome(i,per)-perPlan(i,per);
-  const rows=[];
-  if(fixed.length)rows.push({hd:"Fixed payments"});
-  fixed.forEach(ct=>rows.push({ct,v:catPlan(i,ct.id,per)}));
-  if(varb.length)rows.push({hd:"Variable spending"});
-  varb.forEach(ct=>rows.push({ct,v:catPlan(i,ct.id,per)}));
-  if(l>0.5){rows.push({hd:""});rows.push({ghost:1,v:l});}
-  const HDH=24,CATH=44,W=320;
-  let y=12;rows.forEach(r=>{r.y=y;y+=(r.hd!==undefined)?HDH:CATH});
-  const H=Math.max(y+6,120),sx=26,tx=192,sH=H-24;
-  let yS=12,paths="",labels="";
-  rows.forEach(r=>{
-   if(r.hd!==undefined){
-    if(r.hd)labels+=`<div class="mono" style="position:absolute;left:${(tx+10)/W*100}%;top:${r.y+4}px;letter-spacing:.14em">${r.hd}</div>`;
-    return;
-   }
-   const w=Math.max(2.5,r.v/src*sH*0.86);
-   const y0=yS+w/2;yS+=w+3;
-   const y1=r.y+22;
-   const col=r.ghost?"rgba(176,186,198,.35)":catColor(r.ct.id);
-   const dash=r.ghost?'stroke-dasharray="4 5"':"";
-   const op=r.ghost?".55":(r.ct.fixed?".85":".6");
-   paths+=`<path d="M ${sx} ${y0.toFixed(1)} C ${sx+64} ${y0.toFixed(1)}, ${tx-64} ${y1}, ${tx} ${y1}" fill="none"
-    stroke="${col}" stroke-width="${w.toFixed(1)}" stroke-linecap="round" opacity="${op}" ${dash}
-    style="cursor:pointer" onclick="${r.ghost?`toast('${money0(l)} unplaced — tap a stream or add a category')`:`openCatPlan('${r.ct.id}')`}"/>`;
-   labels+=`<button style="position:absolute;left:${(tx+10)/W*100}%;top:${y1-15}px;height:32px;display:flex;align-items:center;gap:7px;max-width:42%"
-     onclick="${r.ghost?"openAddCatSheet()":`openCatPlan('${r.ct.id}')`}">
-    <span style="font-size:12.5px;color:${r.ghost?"var(--ink3)":"var(--ink2)"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.ghost?"Unassigned":esc(r.ct.name)}</span>
-    <span class="monoNum" style="font-size:11.5px;color:${r.ghost?"var(--amber)":"var(--ink)"};flex:none">${mono$(r.v)}</span></button>`;
-  });
+  const gsum=arr=>arr.reduce((s,ct)=>s+catPlan(i,ct.id,per),0);
+  const card=ct=>{const v=catPlan(i,ct.id,per);return `<button class="env" onclick="openCatPlan('${ct.id}')">
+   <div class="row"><i class="ti ${iconFor(ct)}" style="font-size:16px;color:${catColor(ct.id)}"></i><span class="tiny monoNum">${Math.round(v/inc*100)}%</span></div>
+   <div style="font-size:13px;color:var(--ink2);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ct.name)}</div>
+   <div style="font-size:19px;font-weight:300;margin-top:2px">${money0(v)}</div>
+   <div class="bar"><i style="width:${Math.max(2,Math.min(100,v/inc*100))}%;background:${catColor(ct.id)}"></i></div></button>`};
   const empty=!fixed.length&&!varb.length;
   return `<div class="open">
-   <div class="hd"><span class="mono">Income stream · ${fmtDate(c.paychecks[per].date)}</span>
+   <div class="hd"><span class="mono">Income stream · ${fmtDate(c.paychecks[per].date)} · net ${money0(inc)}</span>
     <span class="ptog">${togOrder(c).map(ix=>`<button class="${per===ix?"on":""}" onclick="view.flowPer=${ix};render()">${esc(shortLbl(c.paychecks[ix]))}</button>`).join("")}</span></div>
-   ${empty?`<div class="tiny" style="padding:16px 0">Nothing assigned to this payment yet — add a category below.</div>`:`
-   <div style="position:relative;margin-top:14px;min-height:${H}px">
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
-     <rect x="14" y="10" width="13" height="${H-20}" rx="6.5" fill="rgba(214,222,230,.16)" stroke="rgba(214,222,230,.25)" stroke-width="1"/>
-     ${paths}
-    </svg>
-    ${labels}
-   </div>`}
+   ${empty?`<div class="tiny" style="padding:16px 0">Nothing assigned to this payment yet — add a category below.</div>`:""}
+   ${fixed.length?`<div class="sect">Fixed payments · ${money0(gsum(fixed))}</div><div class="envgrid">${fixed.map(card).join("")}</div>`:""}
+   ${varb.length?`<div class="sect">Variable spending · ${money0(gsum(varb))}</div><div class="envgrid">${varb.map(card).join("")}</div>`:""}
+   ${l>0.5?`<div class="envgrid"><button class="env" style="border-style:dashed" onclick="openAddCatSheet()">
+    <div class="tiny">+ Unassigned</div>
+    <div style="font-size:19px;font-weight:300;margin-top:6px;color:var(--amber)">${money0(l)}</div>
+    <div class="tiny" style="margin-top:4px">tap to give it a name</div></button></div>`:""}
    <button class="ghostbtn" onclick="openAddCatSheet()">+ New category</button>
    ${reconRow(i,per)}
   </div>`;
