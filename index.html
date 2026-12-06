@@ -190,6 +190,7 @@ const money0=n=>{const s=n<0?"−":"";return s+"$"+Math.round(Math.abs(n||0)).to
 const mono$=n=>(n<0?"−":"")+Math.round(Math.abs(n||0)).toLocaleString();
 const hero=n=>`<span class="cur">$</span>${Math.round(Math.abs(n||0)).toLocaleString()}`;
 const esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtAmt=a=>a<0?`<span class="pos">+${money(-a)}</span>`:money(a);
 const toDate=s=>{const[p1,p2,p3]=s.split("-");return new Date(+p1,+p2-1,+p3)};
 const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const fmtDate=s=>toDate(s).toLocaleDateString(undefined,{month:"short",day:"numeric"});
@@ -376,7 +377,7 @@ function ringSvg(size,frac){
 function catRow(ct,i){
   const plan=catPlan(i,ct.id,2),act=catActual(i,ct.id,2);
   if(!(plan>0||act>0))return"";
-  const over=act>plan+0.005,pct=plan>0?Math.min(100,act/plan*100):(act>0?100:0);
+  const over=act>plan+0.005,pct=plan>0?Math.min(100,Math.max(0,act/plan*100)):(act>0?100:0);
   return `<button class="orow" onclick="openDrill('${ct.id}')">
    <div class="row">
     <span style="display:flex;align-items:center;gap:13px;min-width:0">
@@ -432,6 +433,7 @@ function viewToday(){
       <div class="num" style="font-size:32px">${hero(toPay)}</div>
       <div class="tiny" style="margin-top:3px">of ${money0(plan)} planned</div>
       <div class="tiny" style="margin-top:8px">${fDone} of ${fPlanned.length} fixed payments cleared</div>
+      <button class="tiny" style="margin-top:6px;color:var(--acc2)" onclick="openLedger(${i})">open the ledger →</button>
      </div>
     </div>
    </div></div>
@@ -471,8 +473,10 @@ function wireDeck(){
 }
 
 /* ---------- drill (category detail) ---------- */
+let drillCtx=null;
 function openDrill(catId){
   const i=cycleCount()-1,ct=catById(catId);if(!ct)return;
+  drillCtx={t:"cat",id:catId};
   const list=actualsFor(i,2,catId).sort((a,b)=>b.date.localeCompare(a.date));
   const plan=catPlan(i,catId,2),act=catActual(i,catId,2),over=act>plan+0.005;
   const c=ensureCycle(i);
@@ -490,10 +494,9 @@ function openDrill(catId){
    </div>
    <div class="open">
     <div class="hd"><span class="mono">Entries</span><span class="tiny">${list.length} logged</span></div>
-    ${list.map(a=>`<div class="orow" style="cursor:default">
-     <div class="row"><span style="min-width:0"><span style="font-size:14.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.note)}</span><span class="tiny">${fmtDate(a.date)} · ${esc(c.paychecks[a.per]?c.paychecks[a.per].label:"")}${a.src==="plaid"?" · from bank":""}</span></span>
-     <span style="display:flex;align-items:center;gap:10px;flex:none"><span style="font-size:14.5px">${money(a.amt)}</span>
-     <button class="danger" style="font-size:12.5px" onclick="delActualDrill('${a.id}','${catId}')">Delete</button></span></div></div>`).join("")||`<div class="tiny" style="padding:12px 0">Nothing yet this cycle</div>`}
+    ${list.map(a=>`<button class="orow" onclick="openEntrySheet('${a.id}')">
+     <div class="row"><span style="min-width:0"><span style="font-size:14.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.note)}</span><span class="tiny">${fmtDate(a.date)} · ${esc(c.paychecks[a.per]?c.paychecks[a.per].label:"")}${a.src==="plaid"?" · from bank":""} · tap to fix</span></span>
+     <span style="font-size:14.5px;flex:none">${fmtAmt(a.amt)}</span></div></button>`).join("")||`<div class="tiny" style="padding:12px 0">Nothing yet this cycle</div>`}
     <div class="actrow" style="margin-top:14px">
      <button class="cta" style="margin-top:0" onclick="openLog('${catId}')">+ Log amount</button>
      <button class="ghostbtn" style="margin-top:0" onclick="closeDrill();showTab('plan');setTimeout(()=>openCatPlan('${catId}'),60)">Edit budget</button>
@@ -501,10 +504,69 @@ function openDrill(catId){
    </div>`;
   $("drill").classList.add("show");
 }
-function closeDrill(){$("drill").classList.remove("show")}
-function delActualDrill(aid,catId){
-  S.actuals=S.actuals.filter(a=>a.id!==aid);
-  save();openDrill(catId);render();
+function closeDrill(){$("drill").classList.remove("show");drillCtx=null}
+function refreshDrill(){
+  if(!drillCtx)return;
+  if(drillCtx.t==="cat")openDrill(drillCtx.id);
+  else if(drillCtx.t==="led")openLedger(drillCtx.i);
+}
+function openEntrySheet(aid){
+  const a=S.actuals.find(x=>x.id===aid);if(!a)return;
+  const ct=catById(a.cat);
+  sheet(`
+   <div class="mono">Transaction · ${fmtDateY(a.date)}${a.src==="plaid"?" · from bank":""}</div>
+   <div class="serif" style="font-size:23px;margin-top:4px">${esc(a.note)}</div>
+   <div style="display:flex;align-items:center;gap:12px;margin-top:8px">
+    <span style="font-size:22px;font-weight:300">${fmtAmt(a.amt)}</span>
+    ${ct?`<span class="tag" style="background:${catColor(ct.id)}22;color:${catColor(ct.id)};border:1px solid ${catColor(ct.id)}55">${esc(ct.name)}</span>`:""}
+   </div>
+   <div class="mono" style="margin-top:18px">Move to another category</div>
+   <div class="pickgrid">${S.categories.map(x=>`<button class="pick" ${x.id===a.cat?'style="opacity:.4"':""} onclick="moveEntry('${aid}','${x.id}')"><span class="sw" style="background:${catColor(x.id)};margin-right:0"></span>${esc(x.name)}</button>`).join("")}</div>
+   <button class="ghostbtn danger" onclick="delEntry('${aid}')">Delete this entry</button>`);
+}
+function moveEntry(aid,catId){
+  const a=S.actuals.find(x=>x.id===aid);if(!a)return;
+  if(a.cat===catId){closeSheet();return}
+  a.cat=catId;save();closeSheet();refreshDrill();render();
+  toast("Moved to "+catName(catId));
+}
+function delEntry(aid){
+  if(!confirm("Delete this entry?"))return;
+  S.actuals=S.actuals.filter(x=>x.id!==aid);
+  save();closeSheet();refreshDrill();render();
+}
+function openLedger(i){
+  i=Math.min(cycleCount()-1,Math.max(0,i));
+  drillCtx={t:"led",i};
+  const c=ensureCycle(i);
+  const list=actualsFor(i,2).slice().sort((a,b)=>b.date.localeCompare(a.date));
+  const out=list.filter(a=>a.amt>0).reduce((s,a)=>s+a.amt,0);
+  const cr=list.filter(a=>a.amt<0).reduce((s,a)=>s-a.amt,0);
+  $("drillInner").innerHTML=`
+   <button class="backbtn" onclick="closeDrill()"><i class="ti ti-chevron-left"></i>Back</button>
+   <div style="margin-top:16px">
+    <div class="mono">Every transaction · tap one to fix it</div>
+    <div class="serif" style="font-size:29px;margin-top:4px">The <em>ledger</em></div>
+   </div>
+   <div class="cyclenav">
+    <button class="arrow" onclick="openLedger(${i-1})" ${i===0?"disabled":""}>‹</button>
+    <span class="label">${cycleLabel(i)}${i===cycleCount()-1?" · current":""}</span>
+    <button class="arrow" onclick="openLedger(${i+1})" ${i===cycleCount()-1?"disabled":""}>›</button>
+   </div>
+   <div class="statgrid">
+    <div class="s"><div class="l">Entries</div><div class="v">${list.length}</div></div>
+    <div class="s"><div class="l">Paid out</div><div class="v">${money0(out)}</div></div>
+    <div class="s"><div class="l">Credits</div><div class="v ${cr?"pos":""}">${cr?"+"+money0(cr):"$0"}</div></div>
+   </div>
+   <div style="margin-top:10px">
+   ${list.map(a=>{const ct=catById(a.cat);return `<button class="orow" onclick="openEntrySheet('${a.id}')">
+    <div class="row"><span style="min-width:0"><span style="font-size:14px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.note)}</span>
+    <span class="tiny">${fmtDate(a.date)} · ${esc(c.paychecks[a.per]?c.paychecks[a.per].label:"")}${a.src==="plaid"?" · from bank":""}</span></span>
+    <span style="display:flex;align-items:center;gap:9px;flex:none">
+     ${ct?`<span class="tag" style="background:${catColor(ct.id)}22;color:${catColor(ct.id)};border:1px solid ${catColor(ct.id)}55">${esc(ct.name)}</span>`:""}
+     <span class="monoNum" style="font-size:12.5px">${fmtAmt(a.amt)}</span></span></div></button>`}).join("")||`<div class="tiny" style="padding:12px 0">Nothing in this cycle</div>`}
+   </div>`;
+  $("drill").classList.add("show");
 }
 function openLog(catId){
   const ct=catById(catId);if(!ct)return;
@@ -512,15 +574,23 @@ function openLog(catId){
    <div class="mono">Log amount</div>
    <div class="serif" style="font-size:25px;margin-top:4px">${esc(ct.name)}</div>
    <label class="f"><span class="l">Amount</span><input type="number" inputmode="decimal" step="0.01" id="lgA"></label>
+   <div class="f"><span class="l">Direction</span>
+    <div class="seg2" id="lgKind">
+     <button class="on" onclick="segPick(this)">Spent</button>
+     <button onclick="segPick(this)">Credit · refund</button>
+    </div></div>
    <label class="f"><span class="l">Note</span><input id="lgN" placeholder="${ct.fixed?"Paid "+esc(ct.name):"Where it went"}"></label>
    <label class="f"><span class="l">Date</span><input type="date" id="lgD" value="${todayISO()}"></label>
    <button class="cta" onclick="saveLog('${catId}')">Add to actuals</button>`);
 }
 function saveLog(catId){
-  const a=+$("lgA").value;if(!(a>0)){toast("Enter an amount");return}
+  let a=+$("lgA").value;if(!(a>0)){toast("Enter an amount");return}
+  const k=$("lgKind");
+  if(k&&k.children&&k.children[1]&&k.children[1].classList.contains("on"))a=-a;
   const d=$("lgD").value||todayISO();
   addActual(catId,a,$("lgN").value.trim()||catName(catId),d,"manual",null);
-  closeSheet();closeDrill();render();toast(money(a)+" → "+catName(catId));
+  closeSheet();closeDrill();render();
+  toast(a<0?"+"+money(-a)+" credited to "+catName(catId):money(a)+" → "+catName(catId));
 }
 function openAddSpend(){
   const varb=S.categories.filter(c=>!c.fixed);
@@ -530,6 +600,11 @@ function openAddSpend(){
    <div class="mono">Log spending</div>
    <div class="serif" style="font-size:25px;margin-top:4px">Manual <em>entry</em></div>
    <label class="f"><span class="l">Amount</span><input type="number" inputmode="decimal" step="0.01" id="lgA"></label>
+   <div class="f"><span class="l">Direction</span>
+    <div class="seg2" id="lgKind">
+     <button class="on" onclick="segPick(this)">Spent</button>
+     <button onclick="segPick(this)">Credit · refund</button>
+    </div></div>
    <label class="f"><span class="l">Category</span><select id="lgC">${list.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></label>
    <label class="f"><span class="l">Note</span><input id="lgN" placeholder="Publix, lunch, gas…"></label>
    <label class="f"><span class="l">Date</span><input type="date" id="lgD" value="${todayISO()}"></label>
@@ -793,19 +868,20 @@ function viewAct(){
     <div class="row"><span class="why">${sug?esc(sug.why):"No match · needs you"}</span><span class="cdot ${conf}"></span></div>
     <div class="serif" style="font-size:24px;margin-top:10px;line-height:1.2">${esc(t.name)}</div>
     <div style="display:flex;align-items:baseline;gap:12px;margin-top:6px">
-     <span class="num" style="font-size:32px">${money(t.amt)}</span>
+     <span class="num" style="font-size:32px">${t.amt<0?"+"+money(-t.amt):money(t.amt)}</span>
      <span class="tiny">${fmtDate(t.date)}${t.inst?" · "+esc(t.inst):""}</span>
     </div>
     <div style="margin-top:14px">${sug&&sug.cat==="XFER"
       ?`<span class="sugchip"><i class="ti ti-arrows-exchange" style="font-size:13px"></i>Transfer — suggest hiding</span>`
       :sc?`<span class="sugchip"><span class="sw" style="background:${catColor(sc.id)};margin-right:0"></span>Suggested · ${esc(sc.name)}</span>`
+      :t.amt<0?`<span class="sugchip" style="border-color:rgba(159,175,142,.45);color:var(--green)">Credit — pick the category it refunds</span>`
       :`<span class="sugchip" style="border-color:rgba(200,169,110,.4);color:var(--amber)">No suggestion — pick one</span>`}</div>
     <div class="actrow" style="margin-top:14px">
      <button class="confirm" onclick="confirmTx('${t.id}')">${sug&&sug.cat==="XFER"?"✓ Hide it":sc?"✓ Confirm":"Choose…"}</button>
      <button class="ghostbtn" onclick="openReassign('${t.id}')">Reassign</button>
     </div>
     <div class="actrow" style="margin-top:9px">
-     <button class="ghostbtn" onclick="openSplit('${t.id}')">Split</button>
+     ${t.amt<0?"":`<button class="ghostbtn" onclick="openSplit('${t.id}')">Split</button>`}
      <button class="ghostbtn" onclick="skipTx()">Skip for now</button>
     </div>
    </div>`;
@@ -818,14 +894,14 @@ function viewAct(){
    <div class="serif" style="font-size:30px;margin-top:4px">Name every <em>dollar</em></div>
   </div>`+core+`
   <div class="open">
-   <div class="hd"><span class="mono">Tagged this cycle</span><span class="monoNum" style="font-size:12.5px;color:var(--ink2)">${money(tot)}</span></div>
-   ${tagged.slice(0,12).map(e=>{const c2=catById(e.cat);return `<button class="orow" onclick="openDrill('${e.cat}')">
+   <div class="hd"><span class="mono">Tagged this cycle</span><button style="color:var(--acc2);font-size:12.5px;font-weight:500" onclick="openLedger(${i})"><span class="monoNum">${money(tot)}</span> · ledger →</button></div>
+   ${tagged.slice(0,12).map(e=>{const c2=catById(e.cat);return `<button class="orow" onclick="openEntrySheet('${e.id}')">
     <div class="row"><span style="min-width:0"><span style="font-size:13.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.note)}</span>
-    <span class="tiny">${fmtDate(e.date)} · ${e.src==="plaid"?"from bank":"manual"}</span></span>
+    <span class="tiny">${fmtDate(e.date)} · ${e.src==="plaid"?"from bank":"manual"} · tap to fix</span></span>
     <span style="display:flex;align-items:center;gap:9px;flex:none">
      ${c2?`<span class="tag" style="background:${catColor(c2.id)}22;color:${catColor(c2.id)};border:1px solid ${catColor(c2.id)}55">${esc(c2.name)}</span>`:""}
-     <span class="monoNum" style="font-size:12.5px">${money(e.amt)}</span></span></div></button>`}).join("")||`<div class="tiny" style="padding:12px 0">Nothing tagged yet this cycle</div>`}
-   ${tagged.length>12?`<div class="tiny" style="padding:10px 0">+ ${tagged.length-12} more — tap a category on Today for the full list</div>`:""}
+     <span class="monoNum" style="font-size:12.5px">${fmtAmt(e.amt)}</span></span></div></button>`}).join("")||`<div class="tiny" style="padding:12px 0">Nothing tagged yet this cycle</div>`}
+   ${tagged.length>12?`<button class="tiny" style="padding:10px 0;color:var(--acc2)" onclick="openLedger(${i})">+ ${tagged.length-12} more — open the ledger →</button>`:""}
    <div class="actrow" style="margin-top:14px">
     <button class="cta" style="margin-top:0" onclick="openAddSpend()">+ Log spending</button>
     <button class="ghostbtn" style="margin-top:0" onclick="syncNow(false)">Sync bank</button>
@@ -849,13 +925,13 @@ function openReassign(id){
   sheet(`
    <div class="mono">Reassign</div>
    <div class="serif" style="font-size:23px;margin-top:4px">${esc(t.name)}</div>
-   <div class="row" style="margin-top:6px"><span class="sub">${fmtDateY(t.date)} · ${money(t.amt)}</span><span class="why">${sug?esc(sug.why):"no match"}</span></div>
+   <div class="row" style="margin-top:6px"><span class="sub">${fmtDateY(t.date)} · ${fmtAmt(t.amt)}${t.amt<0?" credit":""}</span><span class="why">${sug?esc(sug.why):"no match"}</span></div>
    <div class="pickgrid">${S.categories.map(ct=>`<button class="pick" onclick="tagTo('${id}','${ct.id}')"><span class="sw" style="background:${catColor(ct.id)};margin-right:0"></span>${esc(ct.name)}</button>`).join("")}</div>
    <label class="f" style="display:flex;align-items:center;gap:10px;margin-top:16px">
     <input type="checkbox" id="ruleBox" checked style="width:19px;height:19px;flex:none">
     <span style="font-size:13.5px;color:var(--ink2)">Always tag <b style="color:var(--ink)">${esc(ruleKey(t.name))}</b> this way — save as rule</span></label>
    <div class="actrow">
-    <button class="ghostbtn" onclick="openSplit('${id}')">Split…</button>
+    ${t.amt<0?"":`<button class="ghostbtn" onclick="openSplit('${id}')">Split…</button>`}
     <button class="ghostbtn" onclick="hideTxn('${id}')">Hide · transfer</button>
    </div>`);
 }
@@ -874,6 +950,7 @@ function hideTxn(id){S.inbox=S.inbox.filter(x=>x.id!==id);qDone++;closeSheet();r
 let splitId=null;
 function openSplit(id){
   const t=S.inbox.find(x=>x.id===id);if(!t)return;splitId=id;
+  if(t.amt<0){toast("Credits can't be split — tag the whole refund to one category");return}
   if(!S.categories.length){toast("Add a category in Plan first");return}
   const sug=suggestFor(t.name,t.amt,t.date);
   const first=sug&&sug.cat!=="XFER"?sug.cat:S.categories[0].id;
@@ -1273,7 +1350,7 @@ async function syncNow(quiet){
     (d.added||[]).forEach(t=>{
       if(p.seen[t.id])return;
       p.seen[t.id]=1;
-      if(!(t.amount>0))return;
+      if(!t.amount)return; /* credits (negative) flow through too */
       S.inbox.push({id:t.id,date:t.date,name:t.name||"Transaction",amt:Math.round(t.amount*100)/100,inst:t.institution});
       n++;
     });
