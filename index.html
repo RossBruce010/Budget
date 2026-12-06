@@ -586,6 +586,8 @@ function viewPlan(){
   ${flowView(i)}`;
 }
 function shortLbl(p){const s=String(p.label||"").replace(/paycheck/i,"Pmt").trim();return s.length>10?s.slice(0,10)+"…":s}
+function togOrder(c){const n=(p,ix)=>{const m=String(p.label).match(/\d+/);return m?+m[0]:ix+1};
+  return [0,1].sort((a,b)=>n(c.paychecks[a],a)-n(c.paychecks[b],b))}
 function flowView(i){
   const per=view.flowPer==null?(activePeriod(i)??0):view.flowPer;
   const c=ensureCycle(i);
@@ -625,7 +627,7 @@ function flowView(i){
   const empty=!fixed.length&&!varb.length;
   return `<div class="open">
    <div class="hd"><span class="mono">Income stream · ${fmtDate(c.paychecks[per].date)}</span>
-    <span class="ptog"><button class="${per===0?"on":""}" onclick="view.flowPer=0;render()">${esc(shortLbl(c.paychecks[0]))}</button><button class="${per===1?"on":""}" onclick="view.flowPer=1;render()">${esc(shortLbl(c.paychecks[1]))}</button></span></div>
+    <span class="ptog">${togOrder(c).map(ix=>`<button class="${per===ix?"on":""}" onclick="view.flowPer=${ix};render()">${esc(shortLbl(c.paychecks[ix]))}</button>`).join("")}</span></div>
    ${empty?`<div class="tiny" style="padding:16px 0">Nothing assigned to this payment yet — add a category below.</div>`:`
    <div style="position:relative;margin-top:14px;min-height:${H}px">
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
