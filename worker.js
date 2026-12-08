@@ -29,14 +29,24 @@ export default {
     const path = new URL(request.url).pathname.replace(/\/+$/, "");
     try {
       if (path === "/link-token") {
+        let req = {}; try { req = await request.json(); } catch (e) {}
         const body = {
           user: { client_user_id: "owner" },
           client_name: "My Budget",
-          products: ["transactions"],
           country_codes: ["US"],
           language: "en"
         };
         if (env.REDIRECT_URI) body.redirect_uri = env.REDIRECT_URI;
+        if (req && req.update) {
+          // Update mode: repair the existing bank login in place —
+          // same connection, same transaction ids, no re-import.
+          const items = JSON.parse((await env.PLAID_KV.get("items")) || "[]");
+          const token = items.length ? await env.PLAID_KV.get("token:" + items[0].item_id) : null;
+          if (!token) return json({ error: "No bank connected yet" }, 400);
+          body.access_token = token;
+        } else {
+          body.products = ["transactions"];
+        }
         const r = await plaid("/link/token/create", body);
         if (r.error_code) return json({ error: r.error_message }, 400);
         return json({ link_token: r.link_token });
@@ -69,7 +79,7 @@ export default {
 
       if (path === "/sync") {
         const items = JSON.parse((await env.PLAID_KV.get("items")) || "[]");
-        const added = [];
+        const added = [], issues = [];
         for (const it of items) {
           const token = await env.PLAID_KV.get("token:" + it.item_id);
           if (!token) continue;
@@ -77,7 +87,7 @@ export default {
           let more = true, guard = 0;
           while (more && guard++ < 20) {
             const r = await plaid("/transactions/sync", { access_token: token, cursor, count: 250 });
-            if (r.error_code) { more = false; break; }
+            if (r.error_code) { issues.push({ institution: it.institution, code: r.error_code, msg: r.error_message }); more = false; break; }
             (r.added || []).forEach(t => {
               if (!t.pending) added.push({
                 id: t.transaction_id,
@@ -92,7 +102,7 @@ export default {
           }
           if (cursor) await env.PLAID_KV.put("cursor:" + it.item_id, cursor);
         }
-        return json({ added });
+        return json({ added, issues });
       }
 
       if (path === "/balances") {

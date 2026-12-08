@@ -1077,6 +1077,8 @@ function viewWealth(){
   <div class="panel" style="margin-top:14px">
    <div class="row"><span class="mono">Bank connection · Plaid</span><i class="ti ti-building-bank" style="color:var(--acc);font-size:16px"></i></div>
    <div class="sub" style="margin-top:8px">${p.items&&p.items.length?"Connected: "+esc(p.items.map(x=>x.institution).join(", ")):(p.url?"Settings saved — tap Connect bank to link an account.":"Enter your Worker URL and app key from the Cloudflare setup, then connect your bank.")}</div>
+   ${p.issue?`<div class="recon bad"><span class="dot"></span><span style="flex:1;font-size:13px;color:var(--ink2)">${esc(p.issue.inst||"Bank")}: ${esc(p.issue.msg||p.issue.code||"connection issue")}</span></div>
+   <button class="cta" onclick="connectBank(1)">Repair bank login</button>`:""}
    <label class="f"><span class="l">Worker URL</span><input id="pUrl" placeholder="https://my-budget.yourname.workers.dev" autocapitalize="off" autocorrect="off" value="${esc(p.url||"")}"></label>
    <label class="f"><span class="l">App key</span><input type="password" id="pKey" placeholder="The passphrase you set in Cloudflare" autocomplete="off" value="${esc(p.key||"")}"></label>
    <button class="ghostbtn" onclick="savePlaidCfg()">Save connection settings</button>
@@ -1342,21 +1344,27 @@ function savePlaidCfg(){
   S.plaid.key=$("pKey").value;
   save();render();toast("Connection settings saved");
 }
-async function connectBank(){
+async function connectBank(update){
   try{
-    toast("Getting a secure link token…");
+    toast(update?"Getting a repair link…":"Getting a secure link token…");
     await ensurePlaid();
-    const d=await api("/link-token");
+    const d=await api("/link-token",update?{update:1}:{});
     try{localStorage.setItem("plaid_lt",d.link_token)}catch(e){}
-    launchLink(d.link_token,null);
+    launchLink(d.link_token,null,update);
   }catch(e){toast(e.message)}
 }
-function launchLink(token,received){
+function launchLink(token,received,isUpdate){
   if(typeof Plaid==="undefined"){toast("Plaid couldn't load — check your internet");return}
   const h=Plaid.create({token,receivedRedirectUri:received||undefined,
     onSuccess:async(public_token,meta)=>{
+      if(isUpdate){
+        delete S.plaid.issue;save();render();
+        toast("Bank login repaired — syncing");
+        syncNow(true);return;
+      }
       try{
         await api("/exchange",{public_token,institution:meta&&meta.institution?meta.institution.name:"Bank"});
+        delete S.plaid.issue;
         await refreshItems();
         toast((meta&&meta.institution?meta.institution.name:"Bank")+" connected");
         syncNow(true);
@@ -1373,6 +1381,10 @@ async function syncNow(quiet){
   try{
     if(!quiet)toast("Syncing with your bank…");
     const d=await api("/sync");
+    if(d.issues&&d.issues.length){
+      S.plaid.issue={inst:d.issues[0].institution,code:d.issues[0].code,msg:d.issues[0].msg};
+      toast((d.issues[0].institution||"Bank")+" connection issue — repair it in Wealth");
+    }else if(S.plaid.issue)delete S.plaid.issue;
     let n=0;
     (d.added||[]).forEach(t=>{
       if(p.seen[t.id])return;
@@ -1393,6 +1405,7 @@ function resetBank(){
   S.inbox=[];
   S.plaid.items=[];
   S.plaid.seen={};
+  delete S.plaid.issue;
   S.actuals=S.actuals.filter(a=>a.src!=="plaid");
   save();render();toast("Bank data cleared — ready for a fresh connection");
 }
