@@ -757,19 +757,7 @@ function flowView(i){
     <div class="tiny" style="margin-top:4px">tap to give it a name</div></button></div>`:""}
    <button class="ghostbtn" onclick="openAddCatSheet()">+ New category</button>
    ${reconRow(i,per)}
-   <button class="ghostbtn" onclick="applyBudgetEverywhere()">Use this cycle's budget for all cycles</button>
   </div>`;
-}
-function applyBudgetEverywhere(){
-  const src=ensureCycle(view.cycle);
-  if(!confirm("Copy this cycle's categories and amounts (both payments) to every other cycle, past and future? Transactions and paychecks are untouched."))return;
-  Object.keys(S.cycles).forEach(k=>{
-    const c=S.cycles[k];if(c===src)return;
-    c.budget={};
-    Object.keys(src.budget).forEach(id=>{if(catById(id))c.budget[id]=bArr(src.budget[id])});
-    c.filled=1;
-  });
-  save();render();toast("This budget now applies to every cycle");
 }
 let editCat=null,delArmed=false;
 function catEditPer(){const i=view.cycle;return view.flowPer==null?(activePeriod(i)??0):view.flowPer}
