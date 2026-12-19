@@ -148,7 +148,8 @@ box-shadow:0 18px 40px -12px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.05)}
 .statgrid .s .v{font-size:17px;font-weight:300;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #overlay{position:fixed;inset:0;background:rgba(10,13,17,.74);display:none;z-index:70;align-items:flex-end;justify-content:center}
 #overlay.show{display:flex}
-#sheet{background:#151A21;border:1px solid var(--hair);border-bottom:none;width:100%;max-width:520px;border-radius:22px 22px 0 0;padding:22px 22px calc(var(--safe-bot) + 24px);max-height:88vh;overflow-y:auto;animation:up .22s ease}
+#sheet{position:relative;background:#151A21;border:1px solid var(--hair);border-bottom:none;width:100%;max-width:520px;border-radius:22px 22px 0 0;padding:22px 22px calc(var(--safe-bot) + 24px);max-height:88vh;overflow-y:auto;animation:up .22s ease}
+.sheetX{position:absolute;top:16px;right:16px;width:34px;height:34px;border-radius:11px;border:1px solid var(--hair);display:flex;align-items:center;justify-content:center;color:var(--ink3);z-index:2;background:rgba(176,186,198,.06)}
 @keyframes up{from{transform:translateY(40px);opacity:0}to{transform:translateY(0);opacity:1}}
 @keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 #stage>*{animation:rise .45s cubic-bezier(.2,.8,.2,1) both}
@@ -860,7 +861,7 @@ function drawCatSheet(){
   const ct=catById(editCat);if(!ct)return;
   const i=view.cycle,per=catEditPer();
   const a=bArr(ensureCycle(i).budget[editCat]||[0,0]);
-  $("sheet").innerHTML=`
+  $("sheet").innerHTML=SHEET_X+`
    <div class="mono">Category · ${esc(ensureCycle(i).paychecks[per].label)}</div>
    <div class="serif" style="font-size:25px;margin-top:4px">${esc(ct.name)}</div>
    <label class="f"><span class="l">Name</span><input id="shName" value="${esc(ct.name)}"></label>
@@ -1574,7 +1575,8 @@ async function viewBalances(){
 }
 
 /* ---------- sheets: shared ---------- */
-function sheet(html){$("sheet").innerHTML=html;$("overlay").classList.add("show")}
+const SHEET_X=`<button class="sheetX" onclick="closeSheet()" aria-label="Close"><i class="ti ti-x" style="font-size:15px"></i></button>`;
+function sheet(html){$("sheet").innerHTML=SHEET_X+html;$("overlay").classList.add("show")}
 function closeSheet(){$("overlay").classList.remove("show")}
 
 /* ---------- app lock (PIN) ---------- */
