@@ -292,6 +292,30 @@ function ensureCycle(i){
   S.cycles[i]=c;return c;
 }
 function ensureUpTo(i){for(let k=0;k<=i;k++)ensureCycle(k)}
+function backfillCycle(i){
+  const c=ensureCycle(i);
+  if(c.filled)return;
+  let prev=null;
+  for(let k=i-1;k>=0;k--){
+    const p=S.cycles[k];
+    if(p&&Object.values(p.budget||{}).some(v=>{const a=bArr(v);return a[0]>0||a[1]>0})){prev=p;break}
+  }
+  if(prev){
+    Object.keys(prev.budget).forEach(k2=>{
+      if(!catById(k2))return;
+      const cur=bArr(c.budget[k2]||[0,0]);
+      if(cur[0]===0&&cur[1]===0)c.budget[k2]=bArr(prev.budget[k2]);
+    });
+    c.paychecks.forEach((p,pi)=>{
+      const s=prev.paychecks&&prev.paychecks[pi];
+      if(!(+p.gross)&&s&&+s.gross){
+        p.gross=+s.gross||0;p.taxes=+s.taxes||0;p.retire=+s.retire||0;p.health=+s.health||0;p.life=+s.life||0;
+        if(s.label)p.label=s.label;
+      }
+    });
+  }
+  c.filled=1;
+}
 const payTaxable=p=>(+p.gross||0)-(+p.health||0)-(+p.life||0)-(+p.retire||0);
 const payNet=p=>payTaxable(p)-(+p.taxes||0);
 function perExtras(i,per){return ensureCycle(i).extras.filter(x=>(+x.per||0)===per).reduce((a,x)=>a+(+x.amount||0),0)}
@@ -1569,6 +1593,7 @@ function boot(){
   if(!S){render();return}
   migrateState();
   ensureUpTo(cycleCount()-1);
+  backfillCycle(cycleCount()-1);
   snapshotNW();
   view.cycle=cycleCount()-1;
   try{localStorage.setItem("__t","1");localStorage.removeItem("__t")}
