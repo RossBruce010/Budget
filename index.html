@@ -531,7 +531,8 @@ function viewToday(){
      <div class="kv"><span>Budget</span><b>${money0(plan)}</b></div>
      <div class="kv"><span>Actual</span><b>${money0(act)}</b></div>
      <div class="kv" style="border-top:1px solid var(--hair);margin-top:3px;padding-top:9px"><span>${act>plan?"Over":"Under"} budget</span><b class="${act>plan?"neg":"pos"}">${money0(Math.abs(plan-act))}</b></div>
-     ${received>0?`<div class="kv"><span>Income received</span><b class="pos">+${money0(received)}</b></div>`:""}
+     ${received>0?`<div class="kv"><span>Income received</span><b class="pos">+${money0(received)}</b></div>
+     <div class="kv"><span>Saved this period</span><b class="${received-act<0?"neg":"pos"}">${money0(received-act)}</b></div>`:""}
     </div>
    </div>
   </div>`;
@@ -621,19 +622,21 @@ function openEntrySheet(aid){
 function moveEntry(aid,catId){
   const a=S.actuals.find(x=>x.id===aid);if(!a)return;
   if(!a.hid&&a.cat===catId){closeSheet();return}
-  const was=a.hid||a.inc;a.cat=catId;delete a.hid;delete a.inc;
+  const was=a.hid||a.inc;unlinkIncomeExtra(a);a.cat=catId;delete a.hid;delete a.inc;
   save();closeSheet();refreshDrill();render();
   toast((was?"Now counted — ":"Moved — ")+fmtAmt(a.amt).replace(/<[^>]*>/g,"")+" in "+catName(catId));
 }
 function hideEntry(aid){
   const a=S.actuals.find(x=>x.id===aid);if(!a)return;
-  a.hid=1;delete a.inc;save();closeSheet();refreshDrill();render();
+  a.hid=1;delete a.inc;unlinkIncomeExtra(a);save();closeSheet();refreshDrill();render();
   toast("Hidden — kept in the ledger, not counted");
 }
 function incEntry(aid){
   const a=S.actuals.find(x=>x.id===aid);if(!a)return;
-  a.inc=1;delete a.hid;a.cat=null;save();closeSheet();refreshDrill();render();
-  toast("+"+money(Math.abs(a.amt))+" tagged income");
+  a.inc=1;delete a.hid;a.cat=null;
+  if(!a.extId)linkIncomeExtra(a);
+  save();closeSheet();refreshDrill();render();
+  toast("+"+money(Math.abs(a.amt))+" tagged income"+(a.extId?" — unassigned in Plan":""));
 }
 function delEntry(aid){
   const a=S.actuals.find(x=>x.id===aid);if(!a)return;
@@ -765,11 +768,11 @@ function reconRow(i,per){
 function depositRow(i,per){
   const recv=incomeFor(i,per);
   if(!(recv>0))return"";
-  const c=ensureCycle(i),net=payNet(c.paychecks[per]);
-  const ok=Math.abs(recv-net)<1;
+  const c=ensureCycle(i),target=perIncome(i,per);
+  const ok=Math.abs(recv-target)<1;
   return `<div class="recon ${ok?"ok":"off"}"><span class="dot"></span>
-   <span style="flex:1;font-size:13.5px;color:var(--ink2)">${esc(c.paychecks[per].label)} deposits — ${money0(recv)} received${ok?" · matches net pay":" · net pay is "+money0(net)}</span>
-   <span class="monoNum" style="font-size:13.5px;color:${ok?"var(--green)":"var(--amber)"}">${ok?"✓":mono$(recv-net)}</span></div>`;
+   <span style="flex:1;font-size:13.5px;color:var(--ink2)">${esc(c.paychecks[per].label)} income — ${money0(recv)} received of ${money0(target)} planned</span>
+   <span class="monoNum" style="font-size:13.5px;color:${ok?"var(--green)":"var(--amber)"}">${ok?"✓":mono$(recv-target)}</span></div>`;
 }
 function viewPlan(){
   const i=view.cycle,c=ensureCycle(i),cur=cycleCount()-1,ap=activePeriod(i);
@@ -1082,10 +1085,25 @@ function tagIncomeTx(id,fromSheet){
     else if(want&&k)S.rules.forEach(r=>{if(r.match===k)r.cat="INC"});
   }
   const{i,per}=placeDate(t.date);
-  S.actuals.push({id:uid(),cycle:i,per,cat:null,amt:Math.round(t.amt*100)/100,note:t.name,date:t.date,src:"plaid",txnId:t.id,inc:1});
+  const entry={id:uid(),cycle:i,per,cat:null,amt:Math.round(t.amt*100)/100,note:t.name,date:t.date,src:"plaid",txnId:t.id,inc:1};
+  S.actuals.push(entry);
+  linkIncomeExtra(entry);
   S.inbox=S.inbox.filter(x=>x.id!==id);qDone++;
   closeSheet();render();
-  toast("+"+money(Math.abs(t.amt))+" income · "+esc(ensureCycle(i).paychecks[per].label));
+  toast("+"+money(Math.abs(t.amt))+" income · "+(entry.extId?"unassigned — give it a job in Plan":esc(ensureCycle(i).paychecks[per].label)));
+}
+const isPaycheckName=n=>/payroll|direct ?dep|dir ?dep|des:payroll/.test(String(n).toLowerCase());
+function linkIncomeExtra(a){
+  if(isPaycheckName(a.note))return; /* paychecks are the base income, already planned */
+  const ex={id:uid(),desc:String(a.note).slice(0,30),amount:Math.round(-a.amt*100)/100,per:a.per};
+  ensureCycle(a.cycle).extras.push(ex);
+  a.extId=ex.id;
+}
+function unlinkIncomeExtra(a){
+  if(!a.extId)return;
+  const c=S.cycles[a.cycle];
+  if(c)c.extras=c.extras.filter(e=>e.id!==a.extId);
+  delete a.extId;
 }
 function hideTxn(id){
   const t=S.inbox.find(x=>x.id===id);if(!t)return;
