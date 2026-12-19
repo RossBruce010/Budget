@@ -326,6 +326,28 @@ function perOf(i,dateStr){const c=ensureCycle(i);return dateStr>=c.paychecks[1].
 function placeDate(dateStr){const i=Math.min(cycleIndexFor(dateStr),cycleCount()-1+8);ensureCycle(i);return{i,per:perOf(i,dateStr)}}
 function activePeriod(i){const cur=cycleCount()-1;if(i!==cur)return null;
   return todayISO()>=ensureCycle(i).paychecks[1].date?1:0}
+function scopeList(){
+  const cur=cycleCount()-1,s=view.scope||{mode:"cur"};
+  if(s.mode==="cycle")return[Math.min(cur,Math.max(0,s.i))];
+  if(s.mode==="agg"){const a=[];for(let k=Math.max(0,cur-s.n+1);k<=cur;k++)a.push(k);return a}
+  return[cur];
+}
+function scopeIsCur(){const s=view.scope||{mode:"cur"};return s.mode==="cur"||(s.mode==="cycle"&&s.i>=cycleCount()-1)}
+function scopeLabel(){const L=scopeList();return fmtDate(cycleRange(L[0]).start)+" – "+fmtDate(cycleRange(L[L.length-1]).end)}
+function setScope(mode,n){view.scope=mode==="agg"?{mode,n}:{mode:"cur"};render()}
+function scopeBack(){
+  const cur=cycleCount()-1,s=view.scope||{mode:"cur"};
+  const i=s.mode==="cycle"?Math.max(0,s.i-1):cur-1;
+  if(i>=0)view.scope={mode:"cycle",i};render();
+}
+function scopeFwd(){
+  const cur=cycleCount()-1,s=view.scope||{mode:"cur"};
+  if(s.mode!=="cycle"){view.scope={mode:"cur"}}
+  else{const i=s.i+1;view.scope=i>=cur?{mode:"cur"}:{mode:"cycle",i}}
+  render();
+}
+const sumPlanL=(L,cid)=>L.reduce((s,i)=>s+catPlan(i,cid,2),0);
+const sumActL=(L,cid)=>L.reduce((s,i)=>s+catActual(i,cid,2),0);
 
 /* ---------- actuals ---------- */
 function actualsFor(i,per,catId,withHid){return S.actuals.filter(a=>a.cycle===i&&(per===2||a.per===per)&&(!catId||a.cat===catId)&&(withHid||!(a.hid||a.inc)))}
@@ -372,8 +394,8 @@ function spark(w,h){
    <path d="${line}" fill="none" stroke="#C3D0DA" stroke-width="1.8" stroke-linecap="round"/>
    <circle cx="${xy[xy.length-1][0]}" cy="${xy[xy.length-1][1]}" r="3.2" fill="#F4F6F8"/></svg>`;
 }
-function donut(size,i){
-  const spend=S.categories.map(ct=>({ct,v:catActual(i,ct.id,2)})).filter(x=>x.v>0);
+function donut(size,L){
+  const spend=S.categories.map(ct=>({ct,v:sumActL(L,ct.id)})).filter(x=>x.v>0);
   const tot=spend.reduce((s,x)=>s+x.v,0);
   const R=size/2,r=R-8;let a0=-Math.PI/2,paths="";
   paths+=`<circle cx="${R}" cy="${R}" r="${r}" fill="none" stroke="rgba(176,186,198,.12)" stroke-width="6"/>`;
@@ -401,8 +423,8 @@ function ringSvg(size,frac){
 }
 
 /* ---------- TODAY ---------- */
-function catRow(ct,i){
-  const plan=catPlan(i,ct.id,2),act=catActual(i,ct.id,2);
+function catRow(ct,L){
+  const plan=sumPlanL(L,ct.id),act=sumActL(L,ct.id);
   if(!(plan>0||act>0))return"";
   const over=act>plan+0.005,pct=plan>0?Math.min(100,Math.max(0,act/plan*100)):(act>0?100:0);
   return `<button class="orow" onclick="openDrill('${ct.id}')">
@@ -418,19 +440,31 @@ function catRow(ct,i){
   </button>`;
 }
 function viewToday(){
-  const i=cycleCount()-1;
+  const cur=cycleCount()-1,L=scopeList(),isCur=scopeIsCur(),s=view.scope||{mode:"cur"};
   const hr=new Date().getHours();
   const greet=hr<12?"Good morning":hr<18?"Good afternoon":"Good evening";
   const dateStr=new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"});
   const parts=dateStr.split(", ");
-  const inc=perIncome(i,2),plan=perPlan(i,2),act=perActual(i,2);
+  const inc=L.reduce((a,i)=>a+perIncome(i,2),0);
+  const plan=L.reduce((a,i)=>a+perPlan(i,2),0);
+  const act=L.reduce((a,i)=>a+perActual(i,2),0);
+  const received=L.reduce((a,i)=>a+incomeFor(i,2),0);
   const fixed=S.categories.filter(c=>c.fixed),varb=S.categories.filter(c=>!c.fixed);
-  const fPlanned=fixed.filter(c=>catPlan(i,c.id,2)>0);
-  const fDone=fPlanned.filter(c=>catActual(i,c.id,2)>0).length;
-  const toPay=S.categories.reduce((s,c)=>s+Math.max(0,catPlan(i,c.id,2)-catActual(i,c.id,2)),0);
-  const over=S.categories.filter(c=>catActual(i,c.id,2)>catPlan(i,c.id,2)+0.005&&(catPlan(i,c.id,2)>0||catActual(i,c.id,2)>0));
+  const over=S.categories.filter(c=>sumActL(L,c.id)>sumPlanL(L,c.id)+0.005&&(sumPlanL(L,c.id)>0||sumActL(L,c.id)>0));
   const nIn=S.inbox.length;
-  return `
+  const scopeBar=`<div class="row" style="margin-top:14px">
+   <span class="ptog">
+    <button class="${s.mode!=="agg"&&isCur?"on":""}" onclick="setScope('cur')">Now</button>
+    <button class="${s.mode==="agg"&&s.n===3?"on":""}" onclick="setScope('agg',3)">3 mo</button>
+    <button class="${s.mode==="agg"&&s.n===6?"on":""}" onclick="setScope('agg',6)">6 mo</button>
+   </span>
+   <span style="display:flex;gap:7px">
+    <button class="eye" onclick="scopeBack()" ${L[0]===0&&s.mode==="cycle"?"disabled style='opacity:.3'":""}>‹</button>
+    <button class="eye" onclick="scopeFwd()" ${isCur&&s.mode!=="agg"?"disabled style='opacity:.3'":""}>›</button>
+   </span>
+  </div>
+  <div class="tiny" style="margin-top:7px">${isCur&&s.mode!=="agg"?"Cycle "+cycleLabel(cur):(s.mode==="agg"?"Last "+L.length+" cycles · ":"Reviewing · ")+scopeLabel()}</div>`;
+  const header=isCur&&s.mode!=="agg"?`
   <div style="margin-top:22px">
    <div class="mono">${greet}</div>
    <div class="serif" style="font-size:30px;margin-top:4px;line-height:1.15">${esc(parts[0])}, <em>${esc(parts.slice(1).join(", "))}</em></div>
@@ -438,12 +472,22 @@ function viewToday(){
     <span class="chip ${over.length?"":"ok"}"><i class="ti ${over.length?"ti-alert-triangle":"ti-circle-check"}" ${over.length?'style="color:var(--amber)"':""}></i>${over.length?over.length+" over budget":"On budget"}</span>
     <span class="chip"><i class="ti ti-inbox"></i>Inbox ${nIn}</span>
    </div>
-  </div>
+  </div>`:`
+  <div style="margin-top:22px">
+   <div class="mono">In review · spending counted, income aside</div>
+   <div class="serif" style="font-size:30px;margin-top:4px">Budget vs <em>actuals</em></div>
+  </div>`;
+  let middle;
+  if(isCur&&s.mode!=="agg"){
+   const fPlanned=fixed.filter(c=>catPlan(cur,c.id,2)>0);
+   const fDone=fPlanned.filter(c=>catActual(cur,c.id,2)>0).length;
+   const toPay=S.categories.reduce((a,c)=>a+Math.max(0,catPlan(cur,c.id,2)-catActual(cur,c.id,2)),0);
+   middle=`
   <div class="hs" id="deck">
    <div class="hcard"><div class="panel">
     <div class="row"><span class="mono">Cycle · spending mix</span><span class="tiny">tap a slice</span></div>
     <div style="display:flex;align-items:center;gap:18px;margin-top:14px">
-     ${donut(118,i)}
+     ${donut(118,L)}
      <div style="flex:1;min-width:0">
       <div class="kv"><span>Income</span><b>${money0(inc)}</b></div>
       <div class="kv"><span>Budget</span><b>${money0(plan)}</b></div>
@@ -460,7 +504,7 @@ function viewToday(){
       <div class="num" style="font-size:32px">${hero(toPay)}</div>
       <div class="tiny" style="margin-top:3px">of ${money0(plan)} planned</div>
       <div class="tiny" style="margin-top:8px">${fDone} of ${fPlanned.length} fixed payments cleared</div>
-      <button class="tiny" style="margin-top:6px;color:var(--acc2)" onclick="openLedger(${i})">open the ledger →</button>
+      <button class="tiny" style="margin-top:6px;color:var(--acc2)" onclick="openLedger(${cur})">open the ledger →</button>
      </div>
     </div>
    </div></div>
@@ -469,18 +513,35 @@ function viewToday(){
     <div style="margin-top:8px">
     ${over.map(c=>`<button style="display:block;width:100%;padding:8px 0;border-bottom:1px solid var(--hair2)" onclick="openDrill('${c.id}')">
      <div class="row"><span style="font-size:14px"><i class="ti ${iconFor(c)} ic" style="margin-right:9px"></i>${esc(c.name)}</span>
-     <span class="neg" style="font-size:13.5px">${money0(catActual(i,c.id,2)-catPlan(i,c.id,2))} over</span></div></button>`).join("")||`<div class="tiny" style="padding:8px 0">Nothing over budget</div>`}
+     <span class="neg" style="font-size:13.5px">${money0(sumActL(L,c.id)-sumPlanL(L,c.id))} over</span></div></button>`).join("")||`<div class="tiny" style="padding:8px 0">Nothing over budget</div>`}
     <button style="display:block;width:100%;padding:8px 0" onclick="showTab('act')">
      <div class="row"><span style="font-size:14px"><i class="ti ti-inbox ic" style="margin-right:9px;color:var(--acc)"></i>Transaction inbox</span>
      <span style="font-size:13.5px;color:var(--acc2)">${nIn?nIn+" to tag →":"all clear →"}</span></div></button>
     </div>
    </div></div>
   </div>
-  <div class="strip"><i id="stripI"></i></div>
+  <div class="strip"><i id="stripI"></i></div>`;
+  }else{
+   middle=`
+  <div class="panel" style="margin-top:18px">
+   <div class="row"><span class="mono">Spending mix · ${L.length===1?"one cycle":L.length+" cycles"}</span><span class="tiny">tap a slice</span></div>
+   <div style="display:flex;align-items:center;gap:18px;margin-top:14px">
+    ${donut(118,L)}
+    <div style="flex:1;min-width:0">
+     <div class="kv"><span>Budget</span><b>${money0(plan)}</b></div>
+     <div class="kv"><span>Actual</span><b>${money0(act)}</b></div>
+     <div class="kv" style="border-top:1px solid var(--hair);margin-top:3px;padding-top:9px"><span>${act>plan?"Over":"Under"} budget</span><b class="${act>plan?"neg":"pos"}">${money0(Math.abs(plan-act))}</b></div>
+     ${received>0?`<div class="kv"><span>Income received</span><b class="pos">+${money0(received)}</b></div>`:""}
+    </div>
+   </div>
+  </div>`;
+  }
+  return header+scopeBar+middle+`
   <div class="sect">Fixed payments</div>
-  <div style="margin-top:4px">${fixed.map(c=>catRow(c,i)).join("")||`<div class="tiny" style="padding:12px 0">No fixed payments planned yet — set them up in Plan</div>`}</div>
+  <div style="margin-top:4px">${fixed.map(c=>catRow(c,L)).join("")||`<div class="tiny" style="padding:12px 0">No fixed payments planned yet — set them up in Plan</div>`}</div>
   <div class="sect">Variable spending</div>
-  <div style="margin-top:4px">${varb.map(c=>catRow(c,i)).join("")||`<div class="tiny" style="padding:12px 0">No variable categories yet — add them in Plan</div>`}</div>
+  <div style="margin-top:4px">${varb.map(c=>catRow(c,L)).join("")||`<div class="tiny" style="padding:12px 0">No variable categories yet — add them in Plan</div>`}</div>
+  ${isCur&&s.mode!=="agg"?`
   <div class="open">
    <div class="hd"><button class="serif" style="font-size:21px" onclick="showTab('wealth')">Net <em>worth</em> →</button>${nwDeltaChip()}</div>
    <div style="padding-top:16px">
@@ -488,7 +549,8 @@ function viewToday(){
     <div style="margin-top:12px">${spark(300,64)}</div>
    </div>
   </div>
-  <div class="note">Cycle ${cycleLabel(i)} · budgets and history live in Plan · your data stays on this phone — export a backup now and then.</div>`;
+  <div class="note">Cycle ${cycleLabel(cur)} · budgets and history live in Plan · your data stays on this phone — export a backup now and then.</div>`:`
+  <div class="note">Reviewing ${scopeLabel()} · tap any category for its entries · the ‹ › arrows step one cycle at a time, Now returns to today.</div>`}`;
 }
 function wireDeck(){
   const d=$("deck");if(!d)return;
@@ -502,15 +564,14 @@ function wireDeck(){
 /* ---------- drill (category detail) ---------- */
 let drillCtx=null;
 function openDrill(catId){
-  const i=cycleCount()-1,ct=catById(catId);if(!ct)return;
+  const L=scopeList(),isCur=scopeIsCur(),ct=catById(catId);if(!ct)return;
   drillCtx={t:"cat",id:catId};
-  const list=actualsFor(i,2,catId).sort((a,b)=>b.date.localeCompare(a.date));
-  const plan=catPlan(i,catId,2),act=catActual(i,catId,2),over=act>plan+0.005;
-  const c=ensureCycle(i);
+  const list=L.flatMap(k=>actualsFor(k,2,catId)).sort((a,b)=>b.date.localeCompare(a.date));
+  const plan=sumPlanL(L,catId),act=sumActL(L,catId),over=act>plan+0.005;
   $("drillInner").innerHTML=`
    <button class="backbtn" onclick="closeDrill()"><i class="ti ti-chevron-left"></i>Back</button>
    <div style="margin-top:16px;display:flex;align-items:baseline;justify-content:space-between">
-    <div><div class="mono">${ct.fixed?"Fixed payment":"Variable spending"} · this cycle</div>
+    <div><div class="mono">${ct.fixed?"Fixed payment":"Variable spending"} · ${isCur&&L.length===1?"this cycle":scopeLabel()}</div>
     <div class="serif" style="font-size:29px;margin-top:4px">${esc(ct.name)}</div></div>
     <i class="ti ${iconFor(ct)}" style="font-size:22px;color:${catColor(catId)}"></i>
    </div>
@@ -521,9 +582,9 @@ function openDrill(catId){
    </div>
    <div class="open">
     <div class="hd"><span class="mono">Entries</span><span class="tiny">${list.length} logged</span></div>
-    ${list.map(a=>`<button class="orow" onclick="openEntrySheet('${a.id}')">
-     <div class="row"><span style="min-width:0"><span style="font-size:14.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.note)}</span><span class="tiny">${fmtDate(a.date)} · ${esc(c.paychecks[a.per]?c.paychecks[a.per].label:"")}${a.src==="plaid"?" · from bank":""} · tap to fix</span></span>
-     <span style="font-size:14.5px;flex:none">${fmtAmt(a.amt)}</span></div></button>`).join("")||`<div class="tiny" style="padding:12px 0">Nothing yet this cycle</div>`}
+    ${list.map(a=>{const pc=ensureCycle(a.cycle).paychecks[a.per];return `<button class="orow" onclick="openEntrySheet('${a.id}')">
+     <div class="row"><span style="min-width:0"><span style="font-size:14.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.note)}</span><span class="tiny">${fmtDate(a.date)} · ${esc(pc?pc.label:"")}${a.src==="plaid"?" · from bank":""} · tap to fix</span></span>
+     <span style="font-size:14.5px;flex:none">${fmtAmt(a.amt)}</span></div></button>`}).join("")||`<div class="tiny" style="padding:12px 0">Nothing yet in this view</div>`}
     <div class="actrow" style="margin-top:14px">
      <button class="cta" style="margin-top:0" onclick="openLog('${catId}')">+ Log amount</button>
      <button class="ghostbtn" style="margin-top:0" onclick="closeDrill();showTab('plan');setTimeout(()=>openCatPlan('${catId}'),60)">Edit budget</button>
