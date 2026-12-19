@@ -202,7 +202,7 @@ function toast(m){const t=$("toast");t.textContent=m;t.classList.add("show");cle
 function catColor(id){const i=S?S.categories.findIndex(c=>c.id===id):-1;if(i<0)return"#939CA8";
   const c=S.categories[i];if(!c.color)c.color=CATPAL[i%CATPAL.length];return c.color}
 const catById=id=>S.categories.find(c=>c.id===id);
-const catName=id=>{const c=catById(id);return c?c.name:"—"};
+const catName=id=>{if(id==="INC")return"Income";const c=catById(id);return c?c.name:"—"};
 function iconFor(ct){
   const n=(ct.name||"").toLowerCase();
   if(/rent|mortgage|home/.test(n))return"ti-home";
@@ -328,7 +328,8 @@ function activePeriod(i){const cur=cycleCount()-1;if(i!==cur)return null;
   return todayISO()>=ensureCycle(i).paychecks[1].date?1:0}
 
 /* ---------- actuals ---------- */
-function actualsFor(i,per,catId,withHid){return S.actuals.filter(a=>a.cycle===i&&(per===2||a.per===per)&&(!catId||a.cat===catId)&&(withHid||!a.hid))}
+function actualsFor(i,per,catId,withHid){return S.actuals.filter(a=>a.cycle===i&&(per===2||a.per===per)&&(!catId||a.cat===catId)&&(withHid||!(a.hid||a.inc)))}
+function incomeFor(i,per){return S.actuals.filter(a=>a.cycle===i&&(per===2||a.per===per)&&a.inc).reduce((s,a)=>s-a.amt,0)}
 function catActual(i,catId,per){return actualsFor(i,per,catId).reduce((s,a)=>s+(+a.amt||0),0)}
 function perActual(i,per){return actualsFor(i,per).reduce((s,a)=>s+(+a.amt||0),0)}
 function addActual(catId,amt,note,dateStr,src,txnId){
@@ -544,10 +545,12 @@ function openEntrySheet(aid){
    <div class="serif" style="font-size:23px;margin-top:4px">${esc(a.note)}</div>
    <div style="display:flex;align-items:center;gap:12px;margin-top:8px">
     <span style="font-size:22px;font-weight:300">${fmtAmt(a.amt)}</span>
-    ${a.hid?`<span class="tag" style="background:rgba(110,118,130,.18);color:var(--ink3);border:1px solid var(--hair)">hidden — not counted</span>`
+    ${a.inc?`<span class="tag" style="background:rgba(159,175,142,.16);color:var(--green);border:1px solid rgba(159,175,142,.4)">income — counts toward its pay period</span>`
+     :a.hid?`<span class="tag" style="background:rgba(110,118,130,.18);color:var(--ink3);border:1px solid var(--hair)">hidden — not counted</span>`
      :ct?`<span class="tag" style="background:${catColor(ct.id)}22;color:${catColor(ct.id)};border:1px solid ${catColor(ct.id)}55">${esc(ct.name)}</span>`:""}
    </div>
-   <div class="mono" style="margin-top:18px">${a.hid?"Count it — pick a category":"Move to another category"}</div>
+   ${a.inc||a.amt>=0?"":`<button class="ghostbtn" style="border-color:rgba(159,175,142,.4);color:var(--green)" onclick="incEntry('${aid}')">Tag as income instead</button>`}
+   <div class="mono" style="margin-top:18px">${a.hid||a.inc?"Count as spending — pick a category":"Move to another category"}</div>
    <div class="pickgrid">${S.categories.map(x=>`<button class="pick" ${!a.hid&&x.id===a.cat?'style="opacity:.4"':""} onclick="moveEntry('${aid}','${x.id}')"><span class="sw" style="background:${catColor(x.id)};margin-right:0"></span>${esc(x.name)}</button>`).join("")}</div>
    ${a.hid?"":`<button class="ghostbtn" onclick="hideEntry('${aid}')">Hide — keep in ledger, don't count</button>`}
    ${a.src==="plaid"
@@ -557,14 +560,19 @@ function openEntrySheet(aid){
 function moveEntry(aid,catId){
   const a=S.actuals.find(x=>x.id===aid);if(!a)return;
   if(!a.hid&&a.cat===catId){closeSheet();return}
-  const was=a.hid;a.cat=catId;delete a.hid;
+  const was=a.hid||a.inc;a.cat=catId;delete a.hid;delete a.inc;
   save();closeSheet();refreshDrill();render();
   toast((was?"Now counted — ":"Moved — ")+fmtAmt(a.amt).replace(/<[^>]*>/g,"")+" in "+catName(catId));
 }
 function hideEntry(aid){
   const a=S.actuals.find(x=>x.id===aid);if(!a)return;
-  a.hid=1;save();closeSheet();refreshDrill();render();
+  a.hid=1;delete a.inc;save();closeSheet();refreshDrill();render();
   toast("Hidden — kept in the ledger, not counted");
+}
+function incEntry(aid){
+  const a=S.actuals.find(x=>x.id===aid);if(!a)return;
+  a.inc=1;delete a.hid;a.cat=null;save();closeSheet();refreshDrill();render();
+  toast("+"+money(Math.abs(a.amt))+" tagged income");
 }
 function delEntry(aid){
   const a=S.actuals.find(x=>x.id===aid);if(!a)return;
@@ -579,8 +587,9 @@ function ledgerList(i){
   if(ledCat!=="all")list=list.filter(a=>a.cat===ledCat);
   if(ledSrc==="plaid")list=list.filter(a=>a.src==="plaid");
   if(ledSrc==="manual")list=list.filter(a=>a.src!=="plaid");
-  if(ledSrc==="credit")list=list.filter(a=>a.amt<0);
+  if(ledSrc==="credit")list=list.filter(a=>a.amt<0&&!a.inc);
   if(ledSrc==="hidden")list=list.filter(a=>a.hid);
+  if(ledSrc==="income")list=list.filter(a=>a.inc);
   const q=ledQ.trim().toLowerCase();
   if(q)list=list.filter(a=>String(a.note).toLowerCase().includes(q)||String(catName(a.cat)).toLowerCase().includes(q));
   list.sort(ledSort==="amt"?(a,b)=>Math.abs(b.amt)-Math.abs(a.amt):(a,b)=>b.date.localeCompare(a.date));
@@ -593,7 +602,8 @@ function ledgerRows(i){
     <div class="row"><span style="min-width:0"><span style="font-size:14px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.note)}</span>
     <span class="tiny">${fmtDate(a.date)} · ${esc(c.paychecks[a.per]?c.paychecks[a.per].label:"")}${a.src==="plaid"?" · from bank":""}</span></span>
     <span style="display:flex;align-items:center;gap:9px;flex:none">
-     ${a.hid?`<span class="tag" style="background:rgba(110,118,130,.18);color:var(--ink3);border:1px solid var(--hair)">hidden</span>`
+     ${a.inc?`<span class="tag" style="background:rgba(159,175,142,.16);color:var(--green);border:1px solid rgba(159,175,142,.4)">income</span>`
+      :a.hid?`<span class="tag" style="background:rgba(110,118,130,.18);color:var(--ink3);border:1px solid var(--hair)">hidden</span>`
       :ct?`<span class="tag" style="background:${catColor(ct.id)}22;color:${catColor(ct.id)};border:1px solid ${catColor(ct.id)}55">${esc(ct.name)}</span>`:""}
      <span class="monoNum" style="font-size:12.5px;${a.hid?"opacity:.55":""}">${fmtAmt(a.amt)}</span></span></div></button>`}).join("")||`<div class="tiny" style="padding:12px 0">Nothing matches — clear a filter</div>`);
 }
@@ -603,9 +613,9 @@ function openLedger(i){
   i=Math.min(cycleCount()-1,Math.max(0,i));
   drillCtx={t:"led",i};
   if(ledCat!=="all"&&!catById(ledCat))ledCat="all";
-  const all=actualsFor(i,2,null,true),list=all.filter(a=>!a.hid);
+  const all=actualsFor(i,2,null,true),list=all.filter(a=>!a.hid&&!a.inc);
   const out=list.filter(a=>a.amt>0).reduce((s,a)=>s+a.amt,0);
-  const cr=list.filter(a=>a.amt<0).reduce((s,a)=>s-a.amt,0);
+  const inc=incomeFor(i,2);
   const srcChip=(v,lab)=>`<button class="vchip ${ledSrc===v?"on":""}" onclick="ledSet('src','${v}')">${lab}</button>`;
   $("drillInner").innerHTML=`
    <button class="backbtn" onclick="closeDrill()"><i class="ti ti-chevron-left"></i>Back</button>
@@ -621,8 +631,8 @@ function openLedger(i){
    </div>
    <div class="statgrid">
     <div class="s"><div class="l">Entries</div><div class="v">${all.length}</div></div>
-    <div class="s"><div class="l">Counted out</div><div class="v">${money0(out)}</div></div>
-    <div class="s"><div class="l">Credits</div><div class="v ${cr?"pos":""}">${cr?"+"+money0(cr):"$0"}</div></div>
+    <div class="s"><div class="l">Spent</div><div class="v">${money0(out)}</div></div>
+    <div class="s"><div class="l">Income</div><div class="v ${inc?"pos":""}">${inc?"+"+money0(inc):"$0"}</div></div>
    </div>
    <input placeholder="Search by name or category" value="${esc(ledQ)}" autocapitalize="off" autocorrect="off"
     style="margin-top:14px" oninput="ledQ=this.value;updLedRows()">
@@ -631,7 +641,7 @@ function openLedger(i){
     ${S.categories.map(ct=>`<button class="vchip ${ledCat===ct.id?"on":""}" onclick="ledSet('cat','${ct.id}')"><span class="sw" style="background:${catColor(ct.id)};margin-right:0"></span>${esc(ct.name)}</button>`).join("")}
    </div>
    <div class="vchips" style="margin-top:4px">
-    ${srcChip("all","Everything")}${srcChip("plaid","From bank")}${srcChip("manual","Manual")}${srcChip("credit","Credits")}${srcChip("hidden","Hidden")}
+    ${srcChip("all","Everything")}${srcChip("income","Income")}${srcChip("plaid","From bank")}${srcChip("manual","Manual")}${srcChip("credit","Credits")}${srcChip("hidden","Hidden")}
    </div>
    <div id="ledRows" style="margin-top:4px">${ledgerRows(i)}</div>`;
   $("drill").classList.add("show");
@@ -691,6 +701,15 @@ function reconRow(i,per){
    <span style="flex:1;font-size:13.5px;color:var(--ink2)">${msg}</span>
    <span class="monoNum" style="font-size:13.5px;color:${ok?"var(--green)":l>0?"var(--amber)":"var(--red)"}">${ok?"0.00":mono$(l)}</span></div>`;
 }
+function depositRow(i,per){
+  const recv=incomeFor(i,per);
+  if(!(recv>0))return"";
+  const c=ensureCycle(i),net=payNet(c.paychecks[per]);
+  const ok=Math.abs(recv-net)<1;
+  return `<div class="recon ${ok?"ok":"off"}"><span class="dot"></span>
+   <span style="flex:1;font-size:13.5px;color:var(--ink2)">${esc(c.paychecks[per].label)} deposits — ${money0(recv)} received${ok?" · matches net pay":" · net pay is "+money0(net)}</span>
+   <span class="monoNum" style="font-size:13.5px;color:${ok?"var(--green)":"var(--amber)"}">${ok?"✓":mono$(recv-net)}</span></div>`;
+}
 function viewPlan(){
   const i=view.cycle,c=ensureCycle(i),cur=cycleCount()-1,ap=activePeriod(i);
   const assigned=perPlan(i,2),incTot=perIncome(i,2);
@@ -724,7 +743,7 @@ function viewPlan(){
     <span style="display:flex;gap:10px;align-items:center"><span class="monoNum" style="font-size:12.5px;color:var(--green)">${mono$(e.amount)}</span>
     <button class="danger" style="font-size:12px" onclick="delExtra('${e.id}')">Delete</button></span></div>`).join("")}
    <button class="ghostbtn" onclick="openExtraIncome()">+ Additional income this cycle</button>
-   ${reconRow(i,0)}${reconRow(i,1)}
+   ${reconRow(i,0)}${reconRow(i,1)}${depositRow(i,0)}${depositRow(i,1)}
   </div>
   ${flowView(i)}`;
 }
@@ -917,11 +936,13 @@ function viewAct(){
     </div>
     <div style="margin-top:14px">${sug&&sug.cat==="XFER"
       ?`<span class="sugchip"><i class="ti ti-arrows-exchange" style="font-size:13px"></i>Transfer — suggest hiding</span>`
+      :sug&&sug.cat==="INC"
+      ?`<span class="sugchip" style="border-color:rgba(159,175,142,.45);color:var(--green)"><i class="ti ti-cash" style="font-size:13px"></i>Income — counts toward this pay period</span>`
       :sc?`<span class="sugchip"><span class="sw" style="background:${catColor(sc.id)};margin-right:0"></span>Suggested · ${esc(sc.name)}</span>`
-      :t.amt<0?`<span class="sugchip" style="border-color:rgba(159,175,142,.45);color:var(--green)">Credit — pick the category it refunds</span>`
+      :t.amt<0?`<span class="sugchip" style="border-color:rgba(159,175,142,.45);color:var(--green)">Credit — refund, or income?</span>`
       :`<span class="sugchip" style="border-color:rgba(200,169,110,.4);color:var(--amber)">No suggestion — pick one</span>`}</div>
     <div class="actrow" style="margin-top:14px">
-     <button class="confirm" onclick="confirmTx('${t.id}')">${sug&&sug.cat==="XFER"?"✓ Hide it":sc?"✓ Confirm":"Choose…"}</button>
+     <button class="confirm" onclick="confirmTx('${t.id}')">${sug&&sug.cat==="XFER"?"✓ Hide it":sug&&sug.cat==="INC"?"✓ Income":sc?"✓ Confirm":"Choose…"}</button>
      <button class="ghostbtn" onclick="openReassign('${t.id}')">Reassign</button>
     </div>
     <div class="actrow" style="margin-top:9px">
@@ -958,6 +979,7 @@ function confirmTx(id){
   const t=S.inbox.find(x=>x.id===id);if(!t)return;
   const sug=suggestFor(t.name,t.amt,t.date);
   if(sug&&sug.cat==="XFER"){hideTxn(id);return}
+  if(sug&&sug.cat==="INC"){tagIncomeTx(id);return}
   if(!sug){openReassign(id);return}
   addActual(sug.cat,t.amt,t.name,t.date,"plaid",t.id);
   S.inbox=S.inbox.filter(x=>x.id!==id);qDone++;render();
@@ -976,6 +998,7 @@ function openReassign(id){
     <span style="font-size:13.5px;color:var(--ink2)">Always tag <b style="color:var(--ink)">${esc(ruleKey(t.name))}</b> this way — save as rule</span></label>
    <div class="actrow">
     ${t.amt<0?"":`<button class="ghostbtn" onclick="openSplit('${id}')">Split…</button>`}
+    <button class="ghostbtn" style="border-color:rgba(159,175,142,.4);color:var(--green)" onclick="tagIncomeTx('${id}',1)">Tag as income</button>
     <button class="ghostbtn" onclick="hideTxn('${id}')">Hide · transfer</button>
    </div>`);
 }
@@ -989,6 +1012,19 @@ function tagTo(id,catId){
   S.inbox=S.inbox.filter(x=>x.id!==id);qDone++;
   closeSheet();render();
   toast(money(t.amt)+" → "+catName(catId)+(want?" · rule saved":""));
+}
+function tagIncomeTx(id,fromSheet){
+  const t=S.inbox.find(x=>x.id===id);if(!t)return;
+  if(fromSheet){
+    const want=$("ruleBox")&&$("ruleBox").checked,k=ruleKey(t.name);
+    if(want&&k&&!S.rules.some(r=>r.match===k))S.rules.push({match:k,cat:"INC"});
+    else if(want&&k)S.rules.forEach(r=>{if(r.match===k)r.cat="INC"});
+  }
+  const{i,per}=placeDate(t.date);
+  S.actuals.push({id:uid(),cycle:i,per,cat:null,amt:Math.round(t.amt*100)/100,note:t.name,date:t.date,src:"plaid",txnId:t.id,inc:1});
+  S.inbox=S.inbox.filter(x=>x.id!==id);qDone++;
+  closeSheet();render();
+  toast("+"+money(Math.abs(t.amt))+" income · "+esc(ensureCycle(i).paychecks[per].label));
 }
 function hideTxn(id){
   const t=S.inbox.find(x=>x.id===id);if(!t)return;
@@ -1046,7 +1082,7 @@ function suggestFor(name,amt,dateStr){
   const n=String(name).toLowerCase();
   for(const r of S.rules){if(r.match&&n.includes(r.match))return{cat:r.cat,why:"your rule: "+r.match+" → "+catName(r.cat)}}
   if(/transfer|pymt thank|payment thank|thank you|online pmt received/.test(n))return{cat:"XFER",why:"looks like a transfer"};
-  if(amt<0&&/payroll|direct ?dep|dir ?dep|des:payroll/.test(n))return{cat:"XFER",why:"paycheck — income already lives in Plan"};
+  if(amt<0&&/payroll|direct ?dep|dir ?dep|des:payroll/.test(n))return{cat:"INC",why:"paycheck — tag as income for this pay period"};
   const{i,per}=placeDate(dateStr);
   for(const ct of S.categories){
     if(ct.fixed&&Math.abs(catPlan(i,ct.id,per)-amt)<0.01)return{cat:ct.id,why:"matches planned "+ct.name};
