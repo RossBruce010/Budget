@@ -190,7 +190,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const money=n=>{n=Math.round((n||0)*100)/100;const s=n<0?"−":"";return s+"$"+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})};
 const money0=n=>{const s=n<0?"−":"";return s+"$"+Math.round(Math.abs(n||0)).toLocaleString()};
 const mono$=n=>(n<0?"−":"")+Math.round(Math.abs(n||0)).toLocaleString();
-const hero=n=>`<span class="cur">$</span>${Math.round(Math.abs(n||0)).toLocaleString()}`;
+const hero=n=>`${n<0?"−":""}<span class="cur">$</span>${Math.round(Math.abs(n||0)).toLocaleString()}`;
 const esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtAmt=a=>a<0?`<span class="pos">+${money(-a)}</span>`:money(a);
 const toDate=s=>{const[p1,p2,p3]=s.split("-");return new Date(+p1,+p2-1,+p3)};
@@ -1081,7 +1081,7 @@ function viewWealth(){
   </div>
   <div class="panel" style="margin-top:18px">
    <div class="row"><span class="mono">Net worth</span>${nwDeltaChip()}</div>
-   <div class="num" style="font-size:42px;margin-top:4px">${netWorth()<0?"−":""}${hero(netWorth())}</div>
+   <div class="num" style="font-size:42px;margin-top:4px">${hero(netWorth())}</div>
    <div class="splitbar">
     <span style="width:${w(inv)}%;background:#C3D0DA"></span>
     <span style="width:${w(ast)}%;background:#8CA3B5"></span>
