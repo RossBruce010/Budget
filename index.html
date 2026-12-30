@@ -257,6 +257,16 @@ function migrateState(){
       if(a.cycle<0){a.cycle=0;a.per=0;a.hid=1;delete a.inc;delete a.extId}
     });
   }
+  /* one-time pay-calendar correction: biweekly Thursdays anchored on Dec 17 */
+  if(S.settings.cycleStart==="2026-09-23"){
+    S.settings.cycleStart="2026-09-24";
+    Object.keys(S.cycles).forEach(k=>{
+      const r=cycleRange(+k),c=S.cycles[k];
+      if(c.paychecks&&c.paychecks[0])c.paychecks[0].date=r.start;
+      if(c.paychecks&&c.paychecks[1])c.paychecks[1].date=iso(addDays(toDate(r.start),14));
+    });
+    S.actuals.forEach(a=>{const p=placeDate(a.date);a.cycle=p.i;a.per=p.per});
+  }
   S.categories.forEach(c=>{
     if(c.fixed==null)c.fixed=FIXED_NAMES.some(f=>c.name.toLowerCase().includes(f));
     if(c.color&&OLDPAL.includes(c.color))delete c.color; /* re-tint to the v9 metal palette */
@@ -289,14 +299,15 @@ function migrateState(){
 
 /* ---------- cycles & periods ---------- */
 const cycleCount=()=>cycleIndexFor(todayISO())+1;
-function cycleIndexFor(dateStr){const d=Math.floor((toDate(dateStr)-toDate(S.settings.cycleStart))/DAY);return Math.max(0,Math.floor(d/28))}
-function cycleRange(i){const a=new Date(toDate(S.settings.cycleStart).getTime()+i*28*DAY);const b=new Date(a.getTime()+27*DAY);return{start:iso(a),end:iso(b)}}
+const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n); /* DST-safe day math */
+function cycleIndexFor(dateStr){const d=Math.round((toDate(dateStr)-toDate(S.settings.cycleStart))/DAY);return Math.max(0,Math.floor(d/28))}
+function cycleRange(i){const a=addDays(toDate(S.settings.cycleStart),i*28);const b=addDays(a,27);return{start:iso(a),end:iso(b)}}
 function cycleLabel(i){const r=cycleRange(i);return fmtDate(r.start)+" – "+fmtDate(r.end)}
 function ensureCycle(i){
   if(S.cycles[i])return S.cycles[i];
   let prev=null;for(let k=i-1;k>=0;k--){if(S.cycles[k]){prev=S.cycles[k];break}}
   const r=cycleRange(i);
-  const mkPay=(n,src)=>({id:uid(),label:src&&src.label?src.label:"Paycheck "+n,date:iso(new Date(toDate(r.start).getTime()+(n-1)*14*DAY)),
+  const mkPay=(n,src)=>({id:uid(),label:src&&src.label?src.label:"Paycheck "+n,date:iso(addDays(toDate(r.start),(n-1)*14)),
     gross:src?+src.gross||0:0,taxes:src?+src.taxes||0:0,retire:src?+src.retire||0:0,health:src?+src.health||0:0,life:src?+src.life||0:0});
   const c={paychecks:[mkPay(1,prev&&prev.paychecks[0]),mkPay(2,prev&&prev.paychecks[1])],extras:[],budget:{}};
   if(prev)Object.keys(prev.budget).forEach(k=>c.budget[k]=bArr(prev.budget[k]));
