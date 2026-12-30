@@ -267,6 +267,39 @@ function migrateState(){
     });
     S.actuals.forEach(a=>{const p=placeDate(a.date);a.cycle=p.i;a.per=p.per});
   }
+  /* one-time re-pairing: a cycle = Oct 8 + Oct 22 style pairs; September keeps only its second payment */
+  if(S.settings.cycleStart==="2026-09-24"){
+    S.settings.cycleStart="2026-09-10";
+    const old=S.cycles, keys=Object.keys(old).map(Number).sort((x,y)=>x-y);
+    const maxK=keys.length?keys[keys.length-1]:-1;
+    const nc={};
+    const copyFig=(dst,src)=>{if(!src)return;dst.gross=+src.gross||0;dst.taxes=+src.taxes||0;dst.retire=+src.retire||0;dst.health=+src.health||0;dst.life=+src.life||0;};
+    for(let k=0;k<=maxK+1;k++){
+      const r=cycleRange(k);
+      const mk=n=>({id:uid(),label:"Paycheck "+n,date:iso(addDays(toDate(r.start),(n-1)*14)),gross:0,taxes:0,retire:0,health:0,life:0});
+      const c={paychecks:[mk(1),mk(2)],extras:[],budget:{},filled:1};
+      const prevOld=old[k-1], curOld=old[k]||old[maxK];
+      copyFig(c.paychecks[0],prevOld&&prevOld.paychecks?prevOld.paychecks[1]:null);
+      copyFig(c.paychecks[1],curOld&&curOld.paychecks?curOld.paychecks[0]:null);
+      const ids={};
+      if(prevOld)Object.keys(prevOld.budget||{}).forEach(id=>ids[id]=1);
+      if(curOld)Object.keys(curOld.budget||{}).forEach(id=>ids[id]=1);
+      Object.keys(ids).forEach(id=>{
+        if(!catById(id))return;
+        const p1=prevOld?bArr((prevOld.budget||{})[id]||[0,0])[1]:0;
+        const p2=curOld?bArr((curOld.budget||{})[id]||[0,0])[0]:0;
+        if(p1>0||p2>0)c.budget[id]=[p1,p2];
+      });
+      nc[k]=c;
+    }
+    keys.forEach(k=>{(old[k].extras||[]).forEach(x=>{
+      const per=+x.per||0;
+      if(per===0&&nc[k])nc[k].extras.push(Object.assign({},x,{per:1}));
+      else if(per===1&&nc[k+1])nc[k+1].extras.push(Object.assign({},x,{per:0}));
+    })});
+    S.cycles=nc;
+    S.actuals.forEach(a=>{const p=placeDate(a.date);a.cycle=p.i;a.per=p.per});
+  }
   S.categories.forEach(c=>{
     if(c.fixed==null)c.fixed=FIXED_NAMES.some(f=>c.name.toLowerCase().includes(f));
     if(c.color&&OLDPAL.includes(c.color))delete c.color; /* re-tint to the v9 metal palette */
